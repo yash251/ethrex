@@ -2,6 +2,7 @@ mod bal_code_size_tests;
 mod bal_content_validation_tests;
 mod bal_hash_parallel_skip;
 mod bal_item_cap_tests;
+mod bal_reverted_twin_code_tests;
 mod bal_system_phase_under_declaration;
 mod bal_validate_tx_execution_tests;
 mod batch_tests;

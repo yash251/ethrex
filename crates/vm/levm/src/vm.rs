@@ -1495,7 +1495,7 @@ impl<'a> VM<'a> {
             .inserted_code_hashes
             .split_off(marker.code_hashes_len)
         {
-            self.db.codes.remove(&code_hash);
+            self.db.evict_reverted_code(&code_hash);
         }
 
         self.current_call_frame.call_frame_backup = backup;

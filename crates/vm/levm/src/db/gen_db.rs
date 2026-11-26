@@ -151,9 +151,12 @@ pub fn seed_one_address_info_from_bal(
         }
     }
 
-    // Insert code object after acc borrow is released.
+    // Insert code object after acc borrow is released. The entry may already be there
+    // because a frame still running deployed the same bytes; record the hash either way, so
+    // that frame's revert does not evict the only copy of this account's code.
     if let Some((hash, Some(code_obj))) = code_update {
         db.codes.entry(hash).or_insert(code_obj);
+        db.bal_seeded_code_hashes.insert(hash);
     }
 
     Ok(true)
@@ -219,6 +222,11 @@ pub struct GeneralizedDatabase {
     pub shared_base: Option<Arc<CacheDB>>,
     /// Seeded: deployed code is called by hash, and its deployer can grind the hash.
     pub codes: SeededHashMap<H256, Code>,
+    /// Hashes of codes in `codes` that the block access list provided: code deployed earlier
+    /// in the block, which the store does not hold yet, so the cache entry is its only copy.
+    /// A frame revert keeps these entries even when the frame inserted them (see
+    /// [`Self::evict_reverted_code`]).
+    pub bal_seeded_code_hashes: SeededHashSet<H256>,
     pub code_metadata: SeededHashMap<H256, CodeMetadata>,
     pub tx_backup: Option<CallFrameBackup>,
     /// Optional BAL recorder for EIP-7928 Block Access List recording.
@@ -247,6 +255,7 @@ impl GeneralizedDatabase {
             shared_base: None,
             tx_backup: None,
             codes: Default::default(),
+            bal_seeded_code_hashes: Default::default(),
             code_metadata: Default::default(),
             bal_recorder: None,
             skip_initial_tracking: false,
@@ -278,6 +287,7 @@ impl GeneralizedDatabase {
             shared_base: Some(shared_base),
             tx_backup: None,
             codes: SeededHashMap::with_capacity_and_hasher(capacity / 4, Default::default()),
+            bal_seeded_code_hashes: Default::default(),
             code_metadata: Default::default(),
             bal_recorder: None,
             skip_initial_tracking: true,
@@ -338,6 +348,7 @@ impl GeneralizedDatabase {
             shared_base: None,
             tx_backup: None,
             codes,
+            bal_seeded_code_hashes: Default::default(),
             code_metadata: Default::default(),
             bal_recorder: None,
             skip_initial_tracking: false,
@@ -480,6 +491,18 @@ impl GeneralizedDatabase {
         let acc = self.load_account(address)?;
         acc.mark_modified();
         Ok(acc)
+    }
+
+    /// Evicts a code a reverted frame inserted into the by-hash cache, so a later read of the
+    /// same hash goes to the store, unless the block access list also provided it. A frame
+    /// can deploy bytes identical to a contract deployed earlier in the block before that
+    /// contract is first loaded from the block access list; the frame's insert is then the
+    /// contract's only copy, since the store does not hold same-block code, and evicting it
+    /// made the contract's next code read fail.
+    pub fn evict_reverted_code(&mut self, code_hash: &H256) {
+        if !self.bal_seeded_code_hashes.contains(code_hash) {
+            self.codes.remove(code_hash);
+        }
     }
 
     /// Gets code immutably given the code hash.
